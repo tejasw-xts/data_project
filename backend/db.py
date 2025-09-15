@@ -2,10 +2,10 @@ import mysql.connector
 from mysql.connector import pooling
 
 dbconfig = {
-    "user": "userXdbstest",
-    "password": "Xts@Ttstest&%$2025",
-    "host": "172.16.80.21",
-    "database": "XDBS_CLEANED",
+    "user": "root",
+    "password": "root",
+    "host": "localhost",
+    "database": "data_project_db",
 }
 connection_pool = pooling.MySQLConnectionPool(pool_name="mypool",
                                               pool_size=5,

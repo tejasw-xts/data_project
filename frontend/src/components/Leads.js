@@ -3,30 +3,54 @@ import axios from "axios";
 
 function Leads() {
     const [data, setData] = useState({});
-    const [showDecrypted, setShowDecrypted] = useState(true);
+    const [selectedRole, setSelectedRole] = useState("super_admin");
+    const [showDecrypted, setShowDecrypted] = useState(false);
 
-    const fetchLeads = async (decrypted = true) => {
-        try {
-            const res = await axios.get("http://localhost:8000/leads", {
-                params: { decrypted: decrypted ? 1 : 0 },
-            });
-            setData(res.data || {});
-        } catch (err) {
-            console.error("Error fetching leads:", err);
-        }
+    const fetchLeads = async (decrypted, role) => {
+        const res = await axios.get("http://localhost:8000/leads", {
+            params: {
+                role,
+                decrypted: decrypted ? 1 : 0
+            }
+        });
+        setData(res.data);
+    };
+
+    const toggleEncryptDecrypt = () => {
+        // toggle showDecrypted
+        const newState = !showDecrypted;
+        setShowDecrypted(newState);
+        fetchLeads(newState, selectedRole);
     };
 
     useEffect(() => {
-        fetchLeads(showDecrypted);
-    }, [showDecrypted]);
+        // load encrypted view initially
+        fetchLeads(false, selectedRole);
+    }, [selectedRole]);
 
     return (
         <div className="container mt-4">
             <div className="d-flex justify-content-between align-items-center mb-4">
+                <h3>📋 Select Role</h3>
+                <select
+                    className="select_role"
+                    value={selectedRole}
+                    onChange={e => {
+                        setSelectedRole(e.target.value);
+                        setShowDecrypted(false); // always go back to encrypted view when role changes
+                    }}
+                >
+                    <option value="super_admin">Super Admin</option>
+                    <option value="admin">Admin</option>
+                    <option value="agent">Agent</option>
+                </select>
+            </div>
+            <div className="d-flex justify-content-between align-items-center mb-4">
                 <h3>📋 Leads Data</h3>
                 <button
                     className="btn btn-primary btn-sm"
-                    onClick={() => setShowDecrypted((prev) => !prev)}
+                    onClick={toggleEncryptDecrypt}
+                    disabled={selectedRole === "agent"} // disable for agent
                 >
                     {showDecrypted ? "🔒 Show Encrypted" : "🔑 Show Decrypted"}
                 </button>

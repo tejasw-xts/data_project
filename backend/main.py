@@ -1,15 +1,11 @@
-from fastapi import FastAPI, Depends, HTTPException, Query
+from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.security import OAuth2PasswordRequestForm
 from db import get_conn
-# from auth import create_access_token, get_current_user
-# from utils.crypto_utils import decrypt, mask_name, mask_email, mask_phone, mask_company_name
-from utils.crypto_utils import decrypt 
-
+from utils.crypto_utils import decrypt_value, encrypt_value  # import both
 
 app = FastAPI()
 
-origins = ["http://localhost:3000"]  # React dev server
+origins = ["http://localhost:3000"]
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
@@ -18,181 +14,138 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# ----------------- LOGIN -----------------
-# @app.post("/login")
-# def login(form_data: OAuth2PasswordRequestForm = Depends()):
-#     username = form_data.username
-#     password = form_data.password
-
-#     conn = get_conn()
-#     cursor = conn.cursor(dictionary=True)
-#     cursor.execute("SELECT * FROM users WHERE username=%s AND password_hash=%s", (username, password))
-#     user = cursor.fetchone()
-#     cursor.close()
-#     conn.close()
-
-#     if not user:
-#         raise HTTPException(status_code=400, detail="Invalid credentials")
-
-#     token = create_access_token({"sub": user["username"], "role": user["role"]})
-#     return {"access_token": token, "token_type": "bearer", "role": user["role"]}
-
-
-# ----------------- DASHBOARD WELCOME -----------------
-# @app.get("/dashboard")
-# def dashboard(user=Depends(get_current_user)):
-#     return {"message": f"Welcome {user['sub']}, role: {user['role']}"}
-
-
-# ----------------- LEADS -----------------
 @app.get("/leads")
 def get_leads(
-    decrypted: int = Query(1),  # default=1 → always send decrypted initially
+    role: str = Query("super_admin"),  # passed by frontend
+    decrypted: int = Query(0)          # 0 = encrypted view, 1 = decrypt allowed columns
 ):
     conn = get_conn()
     cursor = conn.cursor(dictionary=True)
-
-    response = {}
-
-    # ------------------ Table 1 ------------------
     cursor.execute("SELECT * FROM tbltemp_dncleads_tracker LIMIT 5")
-    rows1 = cursor.fetchall()
-    tbl1 = []
-    for row in rows1:
+    rows = cursor.fetchall()
+
+    result = []
+    for row in rows:
         if decrypted:
-            tbl1.append({
-                "id": row["Id"],
-                "first_name": decrypt(row.get("First_Name")),
-                "last_name": decrypt(row.get("Last_Name")),
-                "email": decrypt(row.get("email_address")),
-                "phone": decrypt(row.get("PhoneNo")),
-                "company": decrypt(row.get("Company")),
-                "campaign": decrypt(row.get("Campaign")),
-                "domain": decrypt(row.get("Domain")),
-                "followed_by": decrypt(row.get("Followed_By")),
-                "date": decrypt(row.get("Date")),
-            })
+            # decrypt allowed columns based on role
+            result.append(mask_row_by_role(row, role))
         else:
-            tbl1.append(row)
-    response["tbltemp_dncleads_tracker"] = tbl1
-
-    # ------------------ Table 2 ------------------
-    cursor.execute("SELECT * FROM tblsmtpaudit_details_tracker_v3 LIMIT 5")
-    rows2 = cursor.fetchall()
-    response["tblsmtpaudit_details_tracker_v3"] = rows2
-
-    # ------------------ Table 3 ------------------
-    cursor.execute("SELECT * FROM tblsmtpaudit_details_v3 LIMIT 5")
-    rows3 = cursor.fetchall()
-    response["tblsmtpaudit_details_v3"] = rows3
-
-    # ------------------ Table 4 ------------------
-    cursor.execute("SELECT * FROM tblleads_masterlist_tracker LIMIT 5")
-    rows4 = cursor.fetchall()
-    response["tblleads_masterlist_tracker"] = rows4
-
+            # always encrypted view
+            result.append({
+                "id": row["Id"],
+                "first_name": row.get("First_Name"),
+                "last_name": row.get("Last_Name"),
+                "email": row.get("email_address"),
+                "phone": row.get("PhoneNo"),
+                "company": row.get("Company"),
+                "campaign": row.get("Campaign"),
+                "domain": row.get("Domain"),
+                "followed_by": row.get("Followed_By"),
+                "date": row.get("Date"),
+            })
     cursor.close()
     conn.close()
 
-    return response
+    return {"tbltemp_dncleads_tracker": result}
+
+def mask_row_by_role(row: dict, role: str) -> dict:
+    """
+    Return a row where columns are decrypted/masked based on role.
+    """
+    decrypted_row = {}
+
+    # always include ID raw
+    decrypted_row["id"] = row["Id"]
+
+    # role-based decryption
+    if role == "super_admin":
+        # decrypt everything
+        decrypted_row["first_name"] = decrypt_value(row.get("First_Name"))
+        decrypted_row["last_name"] = decrypt_value(row.get("Last_Name"))
+        decrypted_row["email"] = decrypt_value(row.get("email_address"))
+        decrypted_row["phone"] = decrypt_value(row.get("PhoneNo"))
+        decrypted_row["company"] = (row.get("Company"))
+        decrypted_row["campaign"] = (row.get("Campaign"))
+        decrypted_row["domain"] = (row.get("Domain"))
+        decrypted_row["followed_by"] = (row.get("Followed_By"))
+        decrypted_row["date"] = (row.get("Date"))
+
+    elif role == "admin":
+        # only first and last name decrypted; rest stays encrypted
+        decrypted_row["first_name"] = decrypt_value(row.get("First_Name"))
+        decrypted_row["last_name"] = decrypt_value(row.get("Last_Name"))
+        # leave others as stored
+        decrypted_row["email"] = row.get("email_address")
+        decrypted_row["phone"] = row.get("PhoneNo")
+        decrypted_row["company"] = row.get("Company")
+        decrypted_row["campaign"] = row.get("Campaign")
+        decrypted_row["domain"] = row.get("Domain")
+        decrypted_row["followed_by"] = row.get("Followed_By")
+        decrypted_row["date"] = row.get("Date")
+
+    else:  # agent
+        # return everything encrypted (raw)
+        decrypted_row["first_name"] = row.get("First_Name")
+        decrypted_row["last_name"] = row.get("Last_Name")
+        decrypted_row["email"] = row.get("email_address")
+        decrypted_row["phone"] = row.get("PhoneNo")
+        decrypted_row["company"] = row.get("Company")
+        decrypted_row["campaign"] = row.get("Campaign")
+        decrypted_row["domain"] = row.get("Domain")
+        decrypted_row["followed_by"] = row.get("Followed_By")
+        decrypted_row["date"] = row.get("Date")
+
+    return decrypted_row
 
 
-    # Decrypted versions
-    # first_name_dec   = decrypt(first_name_enc)
-    # last_name_dec    = decrypt(last_name_enc)
-    # email_dec        = decrypt(email_enc)
-    # phone_dec        = decrypt(phone_enc)
-    # company_dec      = decrypt(company_enc)
-    # campaign_dec     = decrypt(campaign_enc)
-    # domain_dec       = decrypt(domain_enc)
-    # followed_by_dec  = decrypt(followed_by_enc)
-    # uploaded_by_dec  = decrypt(uploaded_by_enc)
-    # uploaded_dt_dec  = decrypt(uploaded_dt_enc)
-    # date_dec         = decrypt(date_enc)
+# # ----------------- LEADS -----------------
+# @app.get("/leads")
+# def get_leads(
+#     decrypted: int = Query(1),  # default=1 → always send decrypted initially
+# ):
+#     conn = get_conn()
+#     cursor = conn.cursor(dictionary=True)
 
-    # Agent → always masked
-    # if role == "agent":
-    #     if decrypted:
-    #         lead_data = {
-    #             "id": lead["Id"],
-    #             "campaign": campaign_dec,
-    #             "date": date_dec,
-    #             "phone": phone_dec,
-    #             "last_name": last_name_dec,
-    #             "company": company_dec,
-    #             "first_name": first_name_dec,
-    #             "email": email_dec,
-    #             "domain": domain_dec,
-    #             "followed_by": followed_by_dec,
-    #             "uploaded_by": uploaded_by_dec,
-    #             "uploaded_dt": uploaded_dt_dec,
-    #         }
-    #     else:
-    #         lead_data = {
-    #             "id": lead["Id"],
-    #             "campaign": (campaign_dec),
-    #             "date": (date_dec),
-    #             "phone": mask_phone(phone_dec),
-    #             "last_name": (last_name_dec),
-    #             "company": mask_company_name(company_dec),
-    #             "first_name": mask_name(first_name_dec),
-    #             "email": mask_email(email_dec),
-    #             "domain": (domain_dec),
-    #             "followed_by": (followed_by_dec),
-    #             "uploaded_by": (uploaded_by_dec),
-    #             "uploaded_dt": (uploaded_dt_dec),
-    #         }
+#     response = {}
 
-    # # Admin → decrypted toggle
-    # elif role == "admin":
-    #     if decrypted:
-    #         lead_data = {
-    #             "id": lead["Id"],
-    #             "campaign": campaign_dec,
-    #             "date": date_dec,
-    #             "phone": phone_dec,
-    #             "last_name": last_name_dec,
-    #             "company": company_dec,
-    #             "first_name": first_name_dec,
-    #             "email": email_dec,
-    #             "domain": domain_dec,
-    #             "followed_by": followed_by_dec,
-    #             "uploaded_by": uploaded_by_dec,
-    #             "uploaded_dt": uploaded_dt_dec,
-    #         }
-    #     else:
-    #         lead_data = {
-    #             "id": lead["Id"],
-    #             "campaign": campaign_dec,  # plain
-    #             "date": date_dec,          # plain
-    #             "phone": mask_phone(phone_dec),
-    #             "last_name": mask_text(last_name_dec),
-    #             "company": mask_company_name(company_dec),
-    #             "first_name": mask_name(first_name_dec),
-    #             "email": mask_email(email_dec),
-    #             "domain": mask_text(domain_dec),
-    #             "followed_by": mask_text(followed_by_dec),
-    #             "uploaded_by": mask_text(uploaded_by_dec),
-    #             "uploaded_dt": mask_text(uploaded_dt_dec),
-    #         }
+#     # ------------------ Table 1 ------------------
+#     cursor.execute("SELECT * FROM tbltemp_dncleads_tracker LIMIT 5")
+#     rows1 = cursor.fetchall()
+#     tbl1 = []
+#     for row in rows1:
+#         if decrypted:
+#             tbl1.append({
+#                 "id": row["Id"],
+#                 "first_name": decrypt(row.get("First_Name")),
+#                 "last_name": decrypt(row.get("Last_Name")),
+#                 "email": decrypt(row.get("email_address")),
+#                 "phone": decrypt(row.get("PhoneNo")),
+#                 "company": decrypt(row.get("Company")),
+#                 "campaign": decrypt(row.get("Campaign")),
+#                 "domain": decrypt(row.get("Domain")),
+#                 "followed_by": decrypt(row.get("Followed_By")),
+#                 "date": decrypt(row.get("Date")),
+#             })
+#         else:
+#             tbl1.append(row)
+#     response["tbltemp_dncleads_tracker"] = tbl1
 
-    # # Superadmin → always decrypted
-    # else:
-        # lead_data = {
-        #     "id": lead["Id"],
-        #     "campaign": campaign_enc,
-        #     "date": date_enc,
-        #     "phone": phone_enc,
-        #     "last_name": last_name_enc,
-        #     "company": company_enc,
-        #     "first_name": first_name_enc,
-        #     "email": email_enc,
-        #     "domain": domain_enc,
-        #     "followed_by": followed_by_enc,
-        #     "uploaded_by": uploaded_by_enc,
-        #     "uploaded_dt": uploaded_dt_enc,
-        # }
+#     # ------------------ Table 2 ------------------
+#     cursor.execute("SELECT * FROM tblsmtpaudit_details_tracker_v3 LIMIT 5")
+#     rows2 = cursor.fetchall()
+#     response["tblsmtpaudit_details_tracker_v3"] = rows2
 
-        # response.append(lead_data)
+#     # ------------------ Table 3 ------------------
+#     cursor.execute("SELECT * FROM tblsmtpaudit_details_v3 LIMIT 5")
+#     rows3 = cursor.fetchall()
+#     response["tblsmtpaudit_details_v3"] = rows3
 
-  
+#     # ------------------ Table 4 ------------------
+#     cursor.execute("SELECT * FROM tblleads_masterlist_tracker LIMIT 5")
+#     rows4 = cursor.fetchall()
+#     response["tblleads_masterlist_tracker"] = rows4
+
+#     cursor.close()
+#     conn.close()
+
+#     return response

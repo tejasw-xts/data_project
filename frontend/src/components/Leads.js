@@ -3,30 +3,52 @@ import axios from "axios";
 
 function Leads() {
     const [data, setData] = useState({});
-    const [showDecrypted, setShowDecrypted] = useState(true);
+    const [selectedRole, setSelectedRole] = useState("super_admin"); // default
+    const [showDecrypted, setShowDecrypted] = useState(false);
 
-    const fetchLeads = async (decrypted = true) => {
-        try {
-            const res = await axios.get("http://localhost:8000/leads", {
-                params: { decrypted: decrypted ? 1 : 0 },
-            });
-            setData(res.data || {});
-        } catch (err) {
-            console.error("Error fetching leads:", err);
-        }
-    };
-
+    // Fetch leads whenever role or decryption changes
     useEffect(() => {
-        fetchLeads(showDecrypted);
-    }, [showDecrypted]);
+        const fetchLeads = async () => {
+            try {
+                const res = await axios.get("http://localhost:8000/leads", {
+                    params: {
+                        role: selectedRole,
+                        decrypted: showDecrypted ? 1 : 0
+                    }
+                });
+                setData(res.data);
+            } catch (error) {
+                console.error("Error fetching leads:", error);
+                setData({});
+            }
+        };
+
+        fetchLeads();
+    }, [selectedRole, showDecrypted]);
+
+    const toggleEncryptDecrypt = () => {
+        setShowDecrypted(prev => !prev);
+    };
 
     return (
         <div className="container mt-4">
+
+            {/* ROLE + ENCRYPT/DECRYPT TOGGLE (GLOBAL) */}
             <div className="d-flex justify-content-between align-items-center mb-4">
-                <h3>📋 Leads Data</h3>
+                <select
+                    className="select_role form-select w-auto"
+                    value={selectedRole}
+                    onChange={e => setSelectedRole(e.target.value)}
+                >
+                    <option value="super_admin">Super Admin</option>
+                    <option value="admin">Admin</option>
+                    <option value="agent">Agent</option>
+                </select>
+
                 <button
                     className="btn btn-primary btn-sm"
-                    onClick={() => setShowDecrypted((prev) => !prev)}
+                    onClick={toggleEncryptDecrypt}
+                    disabled={selectedRole === "agent"} // ❌ disable only for agent
                 >
                     {showDecrypted ? "🔒 Show Encrypted" : "🔑 Show Decrypted"}
                 </button>
